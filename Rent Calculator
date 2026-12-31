@@ -1,0 +1,400 @@
+import csv
+from datetime import date
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+
+class ExpenseSplitterApp:
+
+  def __init__(self, root: tk.Tk):
+    self.root = root
+    self.root.title("Flatmate Rent & Expense Splitter")
+    self.root.geometry("680x560")
+    self.root.resizable(False, False)
+    self.root.configure(padx=16, pady=16)
+
+    self.members = []
+    self.expenses = []
+    self.summary_data = []
+
+    tk.Label(
+        root,
+        text="Flatmate Rent & Shared Expense Manager",
+        font=("Segoe UI", 14, "bold"),
+    ).pack(pady=(0, 12))
+
+    top_frame = tk.Frame(root)
+    top_frame.pack(fill="x", pady=4)
+
+    member_frame = tk.LabelFrame(
+        top_frame, text="1. Flatmates", font=("Segoe UI", 10, "bold"), padx=10, pady=8
+    )
+    member_frame.pack(side="left", fill="both", expand=True, padx=(0, 8))
+
+    self.member_entry = tk.Entry(member_frame, font=("Segoe UI", 10), width=18)
+    self.member_entry.grid(row=0, column=0, padx=(0, 6))
+    self.member_entry.bind("<Return>", lambda e: self.add_member())
+
+    tk.Button(
+        member_frame,
+        text="Add",
+        font=("Segoe UI", 9, "bold"),
+        bg="#0078D7",
+        fg="white",
+        relief="flat",
+        padx=10,
+        command=self.add_member,
+    ).grid(row=0, column=1)
+
+    self.member_listbox = tk.Listbox(
+        member_frame, height=5, font=("Segoe UI", 10)
+    )
+    self.member_listbox.grid(
+        row=1, column=0, columnspan=2, sticky="ew", pady=(8, 4)
+    )
+
+    tk.Button(
+        member_frame,
+        text="Remove Selected",
+        font=("Segoe UI", 8),
+        command=self.remove_member,
+    ).grid(row=2, column=0, columnspan=2, sticky="ew")
+
+    expense_frame = tk.LabelFrame(
+        top_frame,
+        text="2. Add Rent / Utility / Expense",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    expense_frame.pack(side="right", fill="both", expand=True, padx=(8, 0))
+
+    tk.Label(expense_frame, text="Category:", font=("Segoe UI", 9)).grid(
+        row=0, column=0, sticky="w", pady=3
+    )
+    self.category_var = tk.StringVar(value="Rent")
+    self.category_combo = ttk.Combobox(
+        expense_frame,
+        textvariable=self.category_var,
+        values=[
+            "Rent",
+            "Electricity",
+            "Water",
+            "Internet / Wi-Fi",
+            "Groceries / Shared",
+            "Maintenance / Other",
+        ],
+        width=20,
+        font=("Segoe UI", 9),
+    )
+    self.category_combo.grid(row=0, column=1, pady=3, padx=5)
+
+    tk.Label(expense_frame, text="Amount (₹):", font=("Segoe UI", 9)).grid(
+        row=1, column=0, sticky="w", pady=3
+    )
+    self.amount_entry = tk.Entry(expense_frame, font=("Segoe UI", 9), width=23)
+    self.amount_entry.grid(row=1, column=1, pady=3, padx=5)
+
+    tk.Label(expense_frame, text="Paid By:", font=("Segoe UI", 9)).grid(
+        row=2, column=0, sticky="w", pady=3
+    )
+    self.paid_by_var = tk.StringVar(value="Split Evenly (Unpaid)")
+    self.paid_by_combo = ttk.Combobox(
+        expense_frame,
+        textvariable=self.paid_by_var,
+        values=["Split Evenly (Unpaid)"],
+        state="readonly",
+        width=20,
+        font=("Segoe UI", 9),
+    )
+    self.paid_by_combo.grid(row=2, column=1, pady=3, padx=5)
+
+    tk.Button(
+        expense_frame,
+        text="Add Expense",
+        font=("Segoe UI", 9, "bold"),
+        bg="#107C10",
+        fg="white",
+        relief="flat",
+        pady=4,
+        command=self.add_expense,
+    ).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+    mid_frame = tk.LabelFrame(
+        root,
+        text="3. Recorded Monthly Bills & Expenses",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    mid_frame.pack(fill="both", expand=True, pady=8)
+
+    columns = ("category", "amount", "paid_by")
+    self.tree = ttk.Treeview(
+        mid_frame, columns=columns, show="headings", height=6
+    )
+    self.tree.heading("category", text="Expense / Bill")
+    self.tree.heading("amount", text="Amount (₹)")
+    self.tree.heading("paid_by", text="Paid By")
+    self.tree.column("category", width=230)
+    self.tree.column("amount", width=150, anchor="e")
+    self.tree.column("paid_by", width=220, anchor="center")
+    self.tree.pack(side="left", fill="both", expand=True)
+
+    btn_col = tk.Frame(mid_frame)
+    btn_col.pack(side="right", fill="y", padx=(8, 0))
+
+    tk.Button(
+        btn_col,
+        text="Delete Row",
+        font=("Segoe UI", 9),
+        command=self.delete_expense,
+    ).pack(fill="x", pady=2)
+    tk.Button(
+        btn_col,
+        text="Clear All",
+        font=("Segoe UI", 9),
+        command=self.clear_all,
+    ).pack(fill="x", pady=2)
+
+    bot_frame = tk.LabelFrame(
+        root,
+        text="4. Itemized Share & Settlement Breakdown",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    bot_frame.pack(fill="both", expand=True)
+
+    self.output_text = tk.Text(
+        bot_frame, height=7, font=("Consolas", 9), state="disabled", bg="#F9F9F9"
+    )
+    self.output_text.pack(fill="both", expand=True, pady=(0, 8))
+
+    action_bar = tk.Frame(bot_frame)
+    action_bar.pack(fill="x")
+
+    tk.Button(
+        action_bar,
+        text="Calculate Breakdown",
+        font=("Segoe UI", 10, "bold"),
+        bg="#0078D7",
+        fg="white",
+        relief="flat",
+        padx=14,
+        pady=5,
+        command=self.calculate_split,
+    ).pack(side="left")
+
+    tk.Button(
+        action_bar,
+        text="Export Summary (CSV / TXT)",
+        font=("Segoe UI", 10, "bold"),
+        bg="#5C2D91",
+        fg="white",
+        relief="flat",
+        padx=14,
+        pady=5,
+        command=self.export_summary,
+    ).pack(side="right")
+
+  def refresh_member_dropdown(self):
+    options = ["Split Evenly (Unpaid)"] + self.members
+    self.paid_by_combo["values"] = options
+    if self.paid_by_var.get() not in options:
+      self.paid_by_var.set("Split Evenly (Unpaid)")
+
+  def add_member(self):
+    name = self.member_entry.get().strip()
+    if not name:
+      return
+    if name in self.members:
+      messagebox.showwarning("Duplicate", f"'{name}' is already added.")
+      return
+    self.members.append(name)
+    self.member_listbox.insert(tk.END, name)
+    self.member_entry.delete(0, tk.END)
+    self.refresh_member_dropdown()
+
+  def remove_member(self):
+    selection = self.member_listbox.curselection()
+    if not selection:
+      return
+    index = selection[0]
+    removed_name = self.members.pop(index)
+    self.member_listbox.delete(index)
+    for exp in self.expenses:
+      if exp["paid_by"] == removed_name:
+        exp["paid_by"] = "Split Evenly (Unpaid)"
+    self.refresh_expense_table()
+    self.refresh_member_dropdown()
+
+  def add_expense(self):
+    category = self.category_var.get().strip()
+    raw_amount = self.amount_entry.get().strip()
+    paid_by = self.paid_by_var.get()
+
+    if not category:
+      messagebox.showerror("Missing Info", "Please enter an expense category.")
+      return
+
+    try:
+      amount = round(float(raw_amount), 2)
+      if amount <= 0:
+        raise ValueError
+    except ValueError:
+      messagebox.showerror(
+          "Invalid Amount", "Please enter a valid positive number."
+      )
+      return
+
+    self.expenses.append(
+        {"category": category, "amount": amount, "paid_by": paid_by}
+    )
+    self.refresh_expense_table()
+    self.amount_entry.delete(0, tk.END)
+
+  def refresh_expense_table(self):
+    for row in self.tree.get_children():
+      self.tree.delete(row)
+    for exp in self.expenses:
+      self.tree.insert(
+          "",
+          tk.END,
+          values=(exp["category"], f"{exp['amount']:,.2f}", exp["paid_by"]),
+      )
+
+  def delete_expense(self):
+    selected = self.tree.selection()
+    if not selected:
+      return
+    index = self.tree.index(selected[0])
+    self.expenses.pop(index)
+    self.refresh_expense_table()
+
+  def clear_all(self):
+    self.expenses.clear()
+    self.refresh_expense_table()
+    self.summary_data.clear()
+    self.set_output("")
+
+  def set_output(self, text: str):
+    self.output_text.config(state="normal")
+    self.output_text.delete("1.0", tk.END)
+    self.output_text.insert(tk.END, text)
+    self.output_text.config(state="disabled")
+
+  def calculate_split(self):
+    if not self.members:
+      messagebox.showwarning(
+          "No Flatmates", "Add at least one flatmate to calculate shares."
+      )
+      return
+    if not self.expenses:
+      messagebox.showwarning(
+          "No Expenses", "Add at least one bill or expense first."
+      )
+      return
+
+    num_members = len(self.members)
+    total_expense = sum(e["amount"] for e in self.expenses)
+    per_person_share = round(total_expense / num_members, 2)
+
+    paid_totals = {m: 0.0 for m in self.members}
+    for exp in self.expenses:
+      if exp["paid_by"] in paid_totals:
+        paid_totals[exp["paid_by"]] += exp["amount"]
+
+    self.summary_data = []
+    lines = [
+        f"TOTAL MONTHLY EXPENSES: ₹{total_expense:,.2f}  |  EQUAL SHARE PER PERSON: ₹{per_person_share:,.2f}",
+        "-" * 76,
+        f"{'Flatmate':<18} {'Equal Share':>14} {'Already Paid':>14} {'Net Balance':>24}",
+        "-" * 76,
+    ]
+
+    for member in self.members:
+      paid = round(paid_totals[member], 2)
+      net = round(paid - per_person_share, 2)
+      if net > 0:
+        status = f"Gets back ₹{net:,.2f}"
+      elif net < 0:
+        status = f"Owes ₹{abs(net):,.2f}"
+      else:
+        status = "Settled (₹0.00)"
+
+      self.summary_data.append({
+          "Flatmate": member,
+          "Equal Share": f"{per_person_share:.2f}",
+          "Already Paid": f"{paid:.2f}",
+          "Net Status": status,
+      })
+      lines.append(
+          f"{member:<18} ₹{per_person_share:>13,.2f} ₹{paid:>13,.2f}   {status}"
+      )
+
+    self.set_output("\n".join(lines))
+
+  def export_summary(self):
+    if not self.summary_data:
+      self.calculate_split()
+  def export_summary(self):
+    if not self.summary_data:
+      self.calculate_split()
+
+    if not self.summary_data:
+      return
+
+    file_path = filedialog.asksaveasfilename(
+        defaultextension=".csv",
+        initialfile=f"Flat_Expense_Summary_{date.today().strftime('%Y_%m')}",
+        filetypes=[("CSV Spreadsheet", "*.csv"), ("Text Report", "*.txt")],
+    )
+    if not file_path:
+      return
+
+    if file_path.endswith(".txt"):
+      report = [
+          f"FLATMATE EXPENSE SUMMARY ({date.today().strftime('%B %Y')})",
+          "=" * 76,
+          "\nITEMIZED EXPENSES:",
+      ]
+      for exp in self.expenses:
+        report.append(
+            f"- {exp['category']}: ₹{exp['amount']:,.2f} (Paid by:"
+            f" {exp['paid_by']})"
+        )
+      report.append("\n" + self.output_text.get("1.0", tk.END).strip())
+      with open(file_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(report))
+    else:
+      with open(file_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["ITEMIZED EXPENSES"])
+        writer.writerow(["Category", "Amount", "Paid By"])
+        for exp in self.expenses:
+          writer.writerow(
+              [exp["category"], f"{exp['amount']:.2f}", exp["paid_by"]]
+          )
+        writer.writerow([])
+        writer.writerow(["MEMBER BREAKDOWN"])
+        writer.writerow(
+            ["Flatmate", "Equal Share", "Already Paid", "Net Status"]
+        )
+        for row in self.summary_data:
+          writer.writerow([
+              row["Flatmate"],
+              row["Equal Share"],
+              row["Already Paid"],
+              row["Net Status"],
+          ])
+
+    messagebox.showinfo(
+        "Exported", f"Summary saved successfully to:\n{file_path}"
+    )
+
+
+if __name__ == "__main__":
+  root = tk.Tk()
+  app = ExpenseSplitterApp(root)
+  root.mainloop()
