@@ -1,0 +1,372 @@
+import tkinter as tk
+from tkinter import colorchooser, filedialog, messagebox, ttk
+from PIL import Image, ImageTk
+import qrcode
+
+
+class QRGeneratorApp:
+
+  def __init__(self, root: tk.Tk):
+    self.root = root
+    self.root.title("Custom QR Code Generator")
+    self.root.geometry("760x520")
+    self.root.resizable(False, False)
+    self.root.configure(padx=16, pady=16)
+
+    self.fill_color = "#000000"
+    self.back_color = "#FFFFFF"
+    self.current_qr_image = None
+    self.preview_photo = None
+
+    tk.Label(
+        root,
+        text="Custom QR Code Generator",
+        font=("Segoe UI", 15, "bold"),
+    ).pack(pady=(0, 12))
+
+    main_frame = tk.Frame(root)
+    main_frame.pack(fill="both", expand=True)
+
+    left_panel = tk.Frame(main_frame)
+    left_panel.pack(side="left", fill="both", expand=True, padx=(0, 12))
+
+    type_frame = tk.LabelFrame(
+        left_panel,
+        text="1. QR Content Type",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    type_frame.pack(fill="x", pady=(0, 8))
+
+    self.qr_type = tk.StringVar(value="Text / URL")
+    for mode in ("Text / URL", "Wi-Fi", "vCard Contact"):
+      tk.Radiobutton(
+          type_frame,
+          text=mode,
+          variable=self.qr_type,
+          value=mode,
+          font=("Segoe UI", 9),
+          command=self.switch_input_fields,
+      ).pack(side="left", padx=10)
+
+    self.input_container = tk.LabelFrame(
+        left_panel,
+        text="2. Enter Details",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    self.input_container.pack(fill="x", pady=(0, 8))
+
+    self.text_frame = tk.Frame(self.input_container)
+    tk.Label(
+        self.text_frame, text="Text or Website URL:", font=("Segoe UI", 9)
+    ).pack(anchor="w")
+    self.text_input = tk.Entry(self.text_frame, font=("Segoe UI", 10), width=42)
+    self.text_input.pack(fill="x", pady=(4, 2))
+    self.text_input.insert(0, "https://example.com")
+
+    self.wifi_frame = tk.Frame(self.input_container)
+    tk.Label(self.wifi_frame, text="Network SSID:", font=("Segoe UI", 9)).grid(
+        row=0, column=0, sticky="w", pady=2
+    )
+    self.wifi_ssid = tk.Entry(self.wifi_frame, font=("Segoe UI", 9), width=28)
+    self.wifi_ssid.grid(row=0, column=1, pady=2, padx=6)
+
+    tk.Label(self.wifi_frame, text="Password:", font=("Segoe UI", 9)).grid(
+        row=1, column=0, sticky="w", pady=2
+    )
+    self.wifi_pass = tk.Entry(self.wifi_frame, font=("Segoe UI", 9), width=28)
+    self.wifi_pass.grid(row=1, column=1, pady=2, padx=6)
+
+    tk.Label(self.wifi_frame, text="Encryption:", font=("Segoe UI", 9)).grid(
+        row=2, column=0, sticky="w", pady=2
+    )
+    self.wifi_enc = ttk.Combobox(
+        self.wifi_frame,
+        values=["WPA", "WEP", "nopass"],
+        state="readonly",
+        width=25,
+        font=("Segoe UI", 9),
+    )
+    self.wifi_enc.set("WPA")
+    self.wifi_enc.grid(row=2, column=1, pady=2, padx=6)
+
+    self.vcard_frame = tk.Frame(self.input_container)
+    tk.Label(self.vcard_frame, text="Full Name:", font=("Segoe UI", 9)).grid(
+        row=0, column=0, sticky="w", pady=2
+    )
+    self.vc_name = tk.Entry(self.vcard_frame, font=("Segoe UI", 9), width=28)
+    self.vc_name.grid(row=0, column=1, pady=2, padx=6)
+
+    tk.Label(self.vcard_frame, text="Phone:", font=("Segoe UI", 9)).grid(
+        row=1, column=0, sticky="w", pady=2
+    )
+    self.vc_phone = tk.Entry(self.vcard_frame, font=("Segoe UI", 9), width=28)
+    self.vc_phone.grid(row=1, column=1, pady=2, padx=6)
+
+    tk.Label(self.vcard_frame, text="Email:", font=("Segoe UI", 9)).grid(
+        row=2, column=0, sticky="w", pady=2
+    )
+    self.vc_email = tk.Entry(self.vcard_frame, font=("Segoe UI", 9), width=28)
+    self.vc_email.grid(row=2, column=1, pady=2, padx=6)
+
+    tk.Label(self.vcard_frame, text="Organization:", font=("Segoe UI", 9)).grid(
+        row=3, column=0, sticky="w", pady=2
+    )
+    self.vc_org = tk.Entry(self.vcard_frame, font=("Segoe UI", 9), width=28)
+    self.vc_org.grid(row=3, column=1, pady=2, padx=6)
+
+    custom_frame = tk.LabelFrame(
+        left_panel,
+        text="3. Customization",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    custom_frame.pack(fill="x", pady=(0, 10))
+
+    tk.Label(custom_frame, text="QR Color:", font=("Segoe UI", 9)).grid(
+        row=0, column=0, sticky="w", pady=4
+    )
+    self.fill_btn = tk.Button(
+        custom_frame,
+        text=self.fill_color,
+        bg=self.fill_color,
+        fg="white",
+        width=10,
+        command=self.pick_fill_color,
+    )
+    self.fill_btn.grid(row=0, column=1, padx=6, pady=4)
+
+    tk.Label(custom_frame, text="Background:", font=("Segoe UI", 9)).grid(
+        row=0, column=2, sticky="w", padx=(10, 0), pady=4
+    )
+    self.back_btn = tk.Button(
+        custom_frame,
+        text=self.back_color,
+        bg=self.back_color,
+        fg="black",
+        width=10,
+        command=self.pick_back_color,
+    )
+    self.back_btn.grid(row=0, column=3, padx=6, pady=4)
+
+    tk.Label(custom_frame, text="Border Size:", font=("Segoe UI", 9)).grid(
+        row=1, column=0, sticky="w", pady=4
+    )
+    self.border_var = tk.IntVar(value=4)
+    tk.Spinbox(
+        custom_frame,
+        from_=1,
+        to=12,
+        textvariable=self.border_var,
+        width=8,
+        font=("Segoe UI", 9),
+    ).grid(row=1, column=1, padx=6, pady=4)
+
+    tk.Label(custom_frame, text="Error Correction:", font=("Segoe UI", 9)).grid(
+        row=1, column=2, sticky="w", padx=(10, 0), pady=4
+    )
+    self.ecc_combo = ttk.Combobox(
+        custom_frame,
+        values=[
+            "L (7%)",
+            "M (15%)",
+            "Q (25%)",
+            "H (30%)",
+        ],
+        state="readonly",
+        width=10,
+        font=("Segoe UI", 9),
+    )
+    self.ecc_combo.set("M (15%)")
+    self.ecc_combo.grid(row=1, column=3, padx=6, pady=4)
+
+    btn_frame = tk.Frame(left_panel)
+    btn_frame.pack(fill="x")
+
+    tk.Button(
+        btn_frame,
+        text="Generate QR Code",
+        font=("Segoe UI", 10, "bold"),
+        bg="#0078D7",
+        fg="white",
+        relief="flat",
+        padx=14,
+        pady=6,
+        command=self.generate_qr,
+    ).pack(side="left", expand=True, fill="x", padx=(0, 6))
+
+    tk.Button(
+        btn_frame,
+        text="Save Image (PNG / JPG)",
+        font=("Segoe UI", 10, "bold"),
+        bg="#107C10",
+        fg="white",
+        relief="flat",
+        padx=14,
+        pady=6,
+        command=self.save_qr,
+    ).pack(side="right", expand=True, fill="x", padx=(6, 0))
+
+    right_panel = tk.LabelFrame(
+        main_frame,
+        text="Live Preview",
+        font=("Segoe UI", 10, "bold"),
+        padx=12,
+        pady=12,
+    )
+    right_panel.pack(side="right", fill="both")
+
+    self.preview_label = tk.Label(
+        right_panel,
+        text="QR Preview",
+        width=36,
+        height=18,
+        bg="#F0F0F0",
+        relief="solid",
+        bd=1,
+    )
+    self.preview_label.pack(expand=True)
+
+    self.switch_input_fields()
+    self.generate_qr()
+
+  def switch_input_fields(self):
+    for frame in (self.text_frame, self.wifi_frame, self.vcard_frame):
+      frame.pack_forget()
+
+    mode = self.qr_type.get()
+    if mode == "Text / URL":
+      self.text_frame.pack(fill="x")
+    elif mode == "Wi-Fi":
+      self.wifi_frame.pack(fill="x")
+    elif mode == "vCard Contact":
+      self.vcard_frame.pack(fill="x")
+
+  def pick_fill_color(self):
+    color = colorchooser.askcolor(
+        initialcolor=self.fill_color, title="Select QR Color"
+    )[1]
+    if color:
+      self.fill_color = color
+      self.fill_btn.config(text=color, bg=color)
+
+  def pick_back_color(self):
+    color = colorchooser.askcolor(
+        initialcolor=self.back_color, title="Select Background Color"
+    )[1]
+    if color:
+      self.back_color = color
+      self.back_btn.config(text=color, bg=color)
+
+  def build_payload(self) -> str:
+    mode = self.qr_type.get()
+
+    if mode == "Text / URL":
+      data = self.text_input.get().strip()
+      if not data:
+        raise ValueError("Please enter text or a website URL.")
+      return data
+
+    if mode == "Wi-Fi":
+      ssid = self.wifi_ssid.get().strip()
+      password = self.wifi_pass.get().strip()
+      enc = self.wifi_enc.get()
+      if not ssid:
+        raise ValueError("Please enter the Wi-Fi network SSID.")
+      if enc != "nopass" and not password:
+        raise ValueError("Please enter the Wi-Fi password.")
+      return f"WIFI:T:{enc};S:{ssid};P:{password};;"
+
+    if mode == "vCard Contact":
+      name = self.vc_name.get().strip()
+      phone = self.vc_phone.get().strip()
+      email = self.vc_email.get().strip()
+      org = self.vc_org.get().strip()
+      if not name:
+        raise ValueError("Please enter a contact name for the vCard.")
+      return (
+          "BEGIN:VCARD\n"
+          "VERSION:3.0\n"
+          f"N:{name}\n"
+          f"FN:{name}\n"
+          f"ORG:{org}\n"
+          f"TEL:{phone}\n"
+          f"EMAIL:{email}\n"
+          "END:VCARD"
+      )
+
+    return ""
+
+  def generate_qr(self):
+    try:
+      payload = self.build_payload()
+    except ValueError as err:
+      messagebox.showwarning("Missing Input", str(err))
+      return
+
+    ecc_map = {
+        "L (7%)": qrcode.constants.ERROR_CORRECT_L,
+        "M (15%)": qrcode.constants.ERROR_CORRECT_M,
+        "Q (25%)": qrcode.constants.ERROR_CORRECT_Q,
+        "H (30%)": qrcode.constants.ERROR_CORRECT_H,
+    }
+
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=ecc_map[self.ecc_combo.get()],
+        box_size=10,
+        border=self.border_var.get(),
+    )
+    qr.add_data(payload)
+    qr.make(fit=True)
+
+    img = qr.make_image(
+        fill_color=self.fill_color, back_color=self.back_color
+    ).convert("RGB")
+    self.current_qr_image = img
+
+    preview_img = img.resize((260, 260), Image.Resampling.NEAREST)
+    self.preview_photo = ImageTk.PhotoImage(preview_img)
+    self.preview_label.config(
+    self.preview_label.config(
+        image=self.preview_photo, text="", width=260, height=260
+    )
+
+  def save_qr(self):
+    if self.current_qr_image is None:
+      self.generate_qr()
+    if self.current_qr_image is None:
+      return
+
+    file_path = filedialog.asksaveasfilename(
+        defaultextension=".png",
+        initialfile="custom_qr_code",
+        filetypes=[
+            ("PNG Image", "*.png"),
+            ("JPEG Image", "*.jpg;*.jpeg"),
+        ],
+    )
+    if not file_path:
+      return
+
+    ext = file_path.lower()
+    if ext.endswith((".jpg", ".jpeg")):
+      self.current_qr_image.convert("RGB").save(
+          file_path, format="JPEG", quality=95
+      )
+    else:
+      self.current_qr_image.save(file_path, format="PNG")
+
+    messagebox.showinfo(
+        "Saved", f"QR code saved successfully to:\n{file_path}"
+    )
+
+
+if __name__ == "__main__":
+  root = tk.Tk()
+  app = QRGeneratorApp(root)
+  root.mainloop()
