@@ -1,0 +1,382 @@
+from datetime import date, timedelta
+import sqlite3
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+
+
+class HabitDatabase:
+
+  def __init__(self, db_name: str = "habits.db"):
+    self.conn = sqlite3.connect(db_name)
+    self.create_tables()
+
+  def create_tables(self):
+    with self.conn:
+      self.conn.execute("""
+                CREATE TABLE IF NOT EXISTS habits (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    category TEXT DEFAULT 'General',
+                    created_at TEXT NOT NULL
+                )
+            """)
+      self.conn.execute("""
+                CREATE TABLE IF NOT EXISTS habit_logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    habit_id INTEGER NOT NULL,
+                    log_date TEXT NOT NULL,
+                    UNIQUE(habit_id, log_date),
+                    FOREIGN KEY (habit_id) REFERENCES habits (id) ON DELETE CASCADE
+                )
+            """)
+      self.conn.execute("PRAGMA foreign_keys = ON")
+
+  def add_habit(self, name: str, category: str):
+    with self.conn:
+      self.conn.execute(
+          "INSERT INTO habits (name, category, created_at) VALUES (?, ?, ?)",
+          (name, category, date.today().isoformat()),
+      )
+
+  def update_habit(self, habit_id: int, new_name: str, new_category: str):
+    with self.conn:
+      self.conn.execute(
+          "UPDATE habits SET name = ?, category = ? WHERE id = ?",
+          (new_name, new_category, habit_id),
+      )
+
+  def delete_habit(self, habit_id: int):
+    with self.conn:
+      self.conn.execute("DELETE FROM habit_logs WHERE habit_id = ?", (habit_id,))
+      self.conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,))
+
+  def toggle_completion(self, habit_id: int, target_date: str):
+    cursor = self.conn.cursor()
+    cursor.execute(
+        "SELECT id FROM habit_logs WHERE habit_id = ? AND log_date = ?",
+        (habit_id, target_date),
+    )
+    row = cursor.fetchone()
+    with self.conn:
+      if row:
+        self.conn.execute("DELETE FROM habit_logs WHERE id = ?", (row[0],))
+        return False
+      self.conn.execute(
+          "INSERT INTO habit_logs (habit_id, log_date) VALUES (?, ?)",
+          (habit_id, target_date),
+      )
+      return True
+
+  def get_all_habits(self):
+    cursor = self.conn.cursor()
+    cursor.execute("SELECT id, name, category FROM habits ORDER BY id ASC")
+    return cursor.fetchall()
+
+  def get_logs_for_habit(self, habit_id: int) -> set[str]:
+    cursor = self.conn.cursor()
+    cursor.execute(
+        "SELECT log_date FROM habit_logs WHERE habit_id = ?", (habit_id,)
+    )
+    return {row[0] for row in cursor.fetchall()}
+
+
+class HabitTrackerApp:
+
+  def __init__(self, root: tk.Tk):
+    self.root = root
+    self.root.title("Daily Habit & Productivity Tracker")
+    self.root.geometry("820x540")
+    self.root.resizable(False, False)
+    self.root.configure(padx=16, pady=16)
+
+    self.db = HabitDatabase()
+
+    header = tk.Frame(root)
+    header.pack(fill="x", pady=(0, 10))
+
+    tk.Label(
+        header,
+        text="Daily Habit & Productivity Tracker",
+        font=("Segoe UI", 15, "bold"),
+    ).pack(side="left")
+
+    tk.Label(
+        header,
+        text=f"Date: {date.today().strftime('%d %b %Y')}",
+        font=("Segoe UI", 10, "bold"),
+        fg="#0078D7",
+    ).pack(side="right")
+
+    stats_frame = tk.LabelFrame(
+        root,
+        text="Weekly Overview (Last 7 Days)",
+        font=("Segoe UI", 10, "bold"),
+        padx=12,
+        pady=8,
+    )
+    stats_frame.pack(fill="x", pady=(0, 10))
+
+    self.overall_weekly_var = tk.StringVar(value="Overall Weekly Completion: 0%")
+    self.today_progress_var = tk.StringVar(value="Completed Today: 0 / 0")
+    self.top_streak_var = tk.StringVar(value="Best Active Streak: 0 days")
+
+    tk.Label(
+        stats_frame,
+        textvariable=self.today_progress_var,
+        font=("Segoe UI", 10, "bold"),
+        fg="#107C10",
+    ).pack(side="left", padx=(0, 24))
+
+    tk.Label(
+        stats_frame,
+        textvariable=self.overall_weekly_var,
+        font=("Segoe UI", 10, "bold"),
+        fg="#0078D7",
+    ).pack(side="left", padx=(0, 24))
+
+    tk.Label(
+        stats_frame,
+        textvariable=self.top_streak_var,
+        font=("Segoe UI", 10, "bold"),
+        fg="#D83B01",
+    ).pack(side="left")
+
+    add_frame = tk.LabelFrame(
+        root,
+        text="Add New Habit",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    add_frame.pack(fill="x", pady=(0, 10))
+
+    tk.Label(add_frame, text="Habit Name:", font=("Segoe UI", 9)).pack(
+        side="left"
+    )
+    self.habit_entry = tk.Entry(add_frame, font=("Segoe UI", 10), width=34)
+    self.habit_entry.pack(side="left", padx=(6, 12))
+    self.habit_entry.bind("<Return>", lambda e: self.add_habit())
+
+    tk.Label(add_frame, text="Category:", font=("Segoe UI", 9)).pack(side="left")
+    self.category_combo = ttk.Combobox(
+        add_frame,
+        values=["Health", "Study", "Work", "Fitness", "Mindfulness", "General"],
+        width=14,
+        font=("Segoe UI", 9),
+    )
+    self.category_combo.set("General")
+    self.category_combo.pack(side="left", padx=(6, 12))
+
+    tk.Button(
+        add_frame,
+        text="+ Add Habit",
+        font=("Segoe UI", 9, "bold"),
+        bg="#0078D7",
+        fg="white",
+        relief="flat",
+        padx=14,
+        pady=3,
+        command=self.add_habit,
+    ).pack(side="left")
+
+    list_frame = tk.LabelFrame(
+        root,
+        text="Habit Routine & Progress",
+        font=("Segoe UI", 10, "bold"),
+        padx=10,
+        pady=8,
+    )
+    list_frame.pack(fill="both", expand=True)
+
+    cols = ("id", "habit", "category", "today", "streak", "weekly", "last7")
+    self.tree = ttk.Treeview(
+        list_frame, columns=cols, show="headings", height=10
+    )
+    self.tree.heading("id", text="ID")
+    self.tree.heading("habit", text="Habit")
+    self.tree.heading("category", text="Category")
+    self.tree.heading("today", text="Today")
+    self.tree.heading("streak", text="Current Streak")
+    self.tree.heading("weekly", text="7-Day %")
+    self.tree.heading("last7", text="Last 7 Days (Old -> New)")
+
+    self.tree.column("id", width=40, anchor="center")
+    self.tree.column("habit", width=190)
+    self.tree.column("category", width=95, anchor="center")
+    self.tree.column("today", width=85, anchor="center")
+    self.tree.column("streak", width=105, anchor="center")
+    self.tree.column("weekly", width=75, anchor="center")
+    self.tree.column("last7", width=170, anchor="center")
+    self.tree.pack(fill="both", expand=True, pady=(0, 8))
+
+    btn_bar = tk.Frame(list_frame)
+    btn_bar.pack(fill="x")
+
+    tk.Button(
+        btn_bar,
+        text="Toggle Complete (Today)",
+        font=("Segoe UI", 9, "bold"),
+        bg="#107C10",
+        fg="white",
+        relief="flat",
+        padx=12,
+        pady=5,
+        command=self.toggle_selected_today,
+    ).pack(side="left", padx=(0, 8))
+
+    tk.Button(
+        btn_bar,
+        text="Edit Habit",
+        font=("Segoe UI", 9),
+        padx=12,
+        pady=5,
+        command=self.edit_selected_habit,
+    ).pack(side="left", padx=(0, 8))
+
+    tk.Button(
+        btn_bar,
+        text="Delete Habit",
+        font=("Segoe UI", 9),
+        fg="#A4262C",
+        padx=12,
+        pady=5,
+        command=self.delete_selected_habit,
+    ).pack(side="right")
+
+    self.refresh_dashboard()
+
+  def calculate_metrics(self, completed_dates: set[str]):
+    today = date.today()
+
+    streak = 0
+    check_day = today if today.isoformat() in completed_dates else today - timedelta(days=1)
+    while check_day.isoformat() in completed_dates:
+      streak += 1
+      check_day -= timedelta(days=1)
+
+    last_7_days = [today - timedelta(days=i) for i in range(6, -1, -1)]
+    hits = sum(1 for d in last_7_days if d.isoformat() in completed_dates)
+    weekly_pct = round((hits / 7) * 100)
+    visual_bar = " ".join(
+        "✔" if d.isoformat() in completed_dates else "·" for d in last_7_days
+    )
+    return streak, weekly_pct, hits, visual_bar
+
+  def refresh_dashboard(self):
+    for item in self.tree.get_children():
+      self.tree.delete(item)
+
+    habits = self.db.get_all_habits()
+    today_str = date.today().isoformat()
+
+    total_habits = len(habits)
+    completed_today_count = 0
+    total_weekly_hits = 0
+    best_streak = 0
+
+    for habit_id, name, category in habits:
+      logs = self.db.get_logs_for_habit(habit_id)
+      done_today = today_str in logs
+      if done_today:
+        completed_today_count += 1
+
+      streak, weekly_pct, hits, visual_bar = self.calculate_metrics(logs)
+      total_weekly_hits += hits
+      if streak > best_streak:
+        best_streak = streak
+
+      self.tree.insert(
+          "",
+          tk.END,
+          values=(
+              habit_id,
+              name,
+              category,
+              "Done" if done_today else "Pending",
+              f"{streak} day{'s' if streak != 1 else ''}",
+              f"{weekly_pct}%",
+              visual_bar,
+          ),
+      )
+
+    self.today_progress_var.set(
+        f"Completed Today: {completed_today_count} / {total_habits}"
+    )
+    overall_pct = (
+        round((total_weekly_hits / (total_habits * 7)) * 100)
+        if total_habits > 0
+        else 0
+    )
+    self.overall_weekly_var.set(f"Overall Weekly Completion: {overall_pct}%")
+    self.top_streak_var.set(f"Best Active Streak: {best_streak} days")
+
+  def get_selected_habit(self):
+    selected = self.tree.selection()
+    if not selected:
+      messagebox.showinfo("Select Habit", "Please select a habit from the list.")
+      return None
+    values = self.tree.item(selected[0], "values")
+    return int(values[0]), values[1], values[2]
+   def add_habit(self):
+    name = self.habit_entry.get().strip()
+    category = self.category_combo.get().strip() or "General"
+    if not name:
+      messagebox.showwarning("Missing Name", "Please enter a habit name.")
+      return
+    try:
+      self.db.add_habit(name, category)
+      self.habit_entry.delete(0, tk.END)
+      self.refresh_dashboard()
+    except sqlite3.IntegrityError:
+      messagebox.showwarning("Duplicate", f"'{name}' already exists.")
+
+  def toggle_selected_today(self):
+    item = self.get_selected_habit()
+    if not item:
+      return
+    habit_id, _, _ = item
+    self.db.toggle_completion(habit_id, date.today().isoformat())
+    self.refresh_dashboard()
+
+  def edit_selected_habit(self):
+    item = self.get_selected_habit()
+    if not item:
+      return
+    habit_id, old_name, old_cat = item
+    new_name = simpledialog.askstring(
+        "Edit Habit", "Update habit name:", initialvalue=old_name
+    )
+    if new_name and new_name.strip():
+      new_cat = simpledialog.askstring(
+          "Edit Category", "Update category:", initialvalue=old_cat
+      )
+      try:
+        self.db.update_habit(
+            habit_id,
+            new_name.strip(),
+            (new_cat.strip() if new_cat else old_cat),
+        )
+        self.refresh_dashboard()
+      except sqlite3.IntegrityError:
+        messagebox.showwarning(
+            "Duplicate", "A habit with that name already exists."
+        )
+
+  def delete_selected_habit(self):
+    item = self.get_selected_habit()
+    if not item:
+      return
+    habit_id, name, _ = item
+    if messagebox.askyesno(
+        "Confirm Delete", f"Delete '{name}' and all its progress history?"
+    ):
+      self.db.delete_habit(habit_id)
+      self.refresh_dashboard()
+
+
+if __name__ == "__main__":
+  root = tk.Tk()
+  app = HabitTrackerApp(root)
+  root.mainloop()
+
+
